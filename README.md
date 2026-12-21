@@ -201,6 +201,32 @@ Actions, siehe [RELEASE.md](RELEASE.md).
   erscheint die App auf Englisch.
 - Ein Odoo-Konto je Windows-Benutzer.
 
+## Marke
+
+Odoo ist eine Marke der Odoo S.A. Dieses Projekt ist unabhängig und steht in keiner Verbindung
+zu Odoo S.A. Das App-Symbol ist eigenes Werk und verwendet kein Logo von Odoo.
+
+## Lizenz
+
+Copyright © 2026 Baumgärtner Marketing GmbH. Lizenziert unter der
+[GNU Affero General Public License, Version 3 oder neuer](LICENSE).
+
+Die App enthält das [Windows App SDK](https://github.com/microsoft/WindowsAppSDK) von Microsoft, das unter den
+Lizenzbedingungen von Microsoft steht und mit dem Paket ausgeliefert wird. Damit das neben der AGPL zulässig ist,
+gilt diese zusätzliche Erlaubnis nach Abschnitt 7 der AGPL:
+
+> Additional permission under GNU AGPL version 3 section 7: If you modify this Program, or any covered work, by
+> linking or combining it with the Microsoft Windows App SDK (or a modified version of that library), containing
+> parts covered by the terms of the Microsoft Software License Terms for the Windows App SDK, the licensors of this
+> Program grant you additional permission to convey the resulting work.
+
+*English: A Windows system tray app to log your own timesheets and attendance in Odoo 17–19:
+pick project and task, enter the duration or time it with start and stop, check in and out with
+one click. Uses JSON-2 (Odoo 19) or JSON-RPC (Odoo 17/18) with a personal API key stored in the
+Windows Credential Manager. The Windows version of the macOS menu bar app, built with WinUI 3.
+User interface in German, English and French. Alpha, AGPL-3.0, no warranty. Not affiliated with
+Odoo S.A.*
+
 <!-- bm1-verweise:start (scripts/readme-bm1.py, nicht von Hand ändern) -->
 
 ## Weitere Odoo-Projekte von BM1
@@ -229,29 +255,3 @@ Website oder einer Anbindung brauchen, die es nicht von der Stange gibt:
 [sprechen Sie uns an](https://bm1.de/kontakt/).
 
 <!-- bm1-verweise:end -->
-
-## Marke
-
-Odoo ist eine Marke der Odoo S.A. Dieses Projekt ist unabhängig und steht in keiner Verbindung
-zu Odoo S.A. Das App-Symbol ist eigenes Werk und verwendet kein Logo von Odoo.
-
-## Lizenz
-
-Copyright © 2026 Baumgärtner Marketing GmbH. Lizenziert unter der
-[GNU Affero General Public License, Version 3 oder neuer](LICENSE).
-
-Die App enthält das [Windows App SDK](https://github.com/microsoft/WindowsAppSDK) von Microsoft, das unter den
-Lizenzbedingungen von Microsoft steht und mit dem Paket ausgeliefert wird. Damit das neben der AGPL zulässig ist,
-gilt diese zusätzliche Erlaubnis nach Abschnitt 7 der AGPL:
-
-> Additional permission under GNU AGPL version 3 section 7: If you modify this Program, or any covered work, by
-> linking or combining it with the Microsoft Windows App SDK (or a modified version of that library), containing
-> parts covered by the terms of the Microsoft Software License Terms for the Windows App SDK, the licensors of this
-> Program grant you additional permission to convey the resulting work.
-
-*English: A Windows system tray app to log your own timesheets and attendance in Odoo 17–19:
-pick project and task, enter the duration or time it with start and stop, check in and out with
-one click. Uses JSON-2 (Odoo 19) or JSON-RPC (Odoo 17/18) with a personal API key stored in the
-Windows Credential Manager. The Windows version of the macOS menu bar app, built with WinUI 3.
-User interface in German, English and French. Alpha, AGPL-3.0, no warranty. Not affiliated with
-Odoo S.A.*
