@@ -66,7 +66,9 @@ public sealed partial class AppModel
                 }
                 else
                 {
-                    var rights = Loc.T("Stempeln geht hier nur mit dem Odoo-Recht „Sachbearbeiter: Alle Anwesenheiten verwalten“ oder als eigener Anwesenheitsgenehmiger. Bis dahin in Odoo stempeln; Korrekturen trägt die für Anwesenheiten zuständige Person ein.");
+                    var rights = Capabilities?.Schema.AttendanceHasApproval == true
+                        ? Loc.T("Stempeln geht hier nur mit dem Odoo-Recht „Eigenständige Bearbeitung der Anwesenheit“. Bis dahin in Odoo stempeln; Korrekturen trägt die für Anwesenheiten zuständige Person ein.")
+                        : Loc.T("Stempeln geht hier nur mit dem Odoo-Recht „Sachbearbeiter: Alle Anwesenheiten verwalten“ oder als eigener Anwesenheitsgenehmiger. Bis dahin in Odoo stempeln; Korrekturen trägt die für Anwesenheiten zuständige Person ein.");
                     note = Preferences.StampingRefused ? Loc.T("Odoo hat das Stempeln abgelehnt.") + " " + rights : rights;
                 }
             }
@@ -108,8 +110,11 @@ public sealed partial class AppModel
         }
     }
 
-    /// <summary>Anwesenheiten ändern, nachtragen und löschen darf, wer auch stempeln darf.</summary>
+    /// <summary>Anwesenheiten ändern und nachtragen darf, wer auch stempeln darf.</summary>
     public bool CanEditAttendance => AttendanceActive && Capabilities?.CanStamp == true;
+
+    /// <summary>Löschen ist ab Odoo 20 ein eigenes Recht, davor gehört es dazu.</summary>
+    public bool CanDeleteAttendance => CanEditAttendance && Capabilities?.CanDeleteAttendance == true;
 
     /// <summary>„Zeiten des Tages“: aufgeklappt, wenn gewünscht oder wenn etwas zu prüfen ist.</summary>
     public bool ShowsAttendanceList => IsAttendanceListExpanded ?? AttendanceSummary.Attention is not null;
@@ -156,7 +161,7 @@ public sealed partial class AppModel
 
     private static int PauseMinutes(IReadOnlyList<AttendancePeriod> list)
     {
-        var sum = 0;
+        var sum = list.Sum(period => period.BreakMinutes);
         for (var index = 1; index < list.Count; index++)
         {
             if (list[index - 1].CheckOut is not { } checkOut) continue;
@@ -225,6 +230,15 @@ public sealed partial class AppModel
         Preferences.CachedCapabilities = Capabilities;
         AttendanceEditor = null;
     }
+
+    /// <summary>
+    /// Ab Odoo 20 kann das Recht an der einzelnen Anwesenheit fehlen, etwa wenn sie schon genehmigt ist. Das Stempeln
+    /// betrifft es dann nicht.
+    /// </summary>
+    private bool RightsDependOnPeriod => Capabilities?.Schema.AttendanceHasApproval == true;
+
+    private static string PeriodRefusedMessage =>
+        Loc.T("Odoo hat das abgelehnt. Diese Anwesenheit darfst du nicht mehr ändern oder löschen, etwa weil sie schon genehmigt ist.");
 
     // Anwesenheit korrigieren
 
@@ -379,7 +393,7 @@ public sealed partial class AppModel
                 : period.Id == after.Id ? period with { CheckIn = to }
                 : period).ToList();
             var work = AttendanceMinutes(list);
-            var breaks = 0;
+            var breaks = list.Sum(period => period.BreakMinutes);
             for (var index = 1; index < list.Count; index++)
             {
                 if (list[index - 1].CheckOut is not { } checkOut) continue;
@@ -417,7 +431,7 @@ public sealed partial class AppModel
                     if (ResolveTime(editor.From, period.CheckIn) is not { } from) return null;
                     var to = period.IsOpen ? Now : ResolveTime(editor.To, period.CheckOut);
                     if (to is not { } end || end <= from) return null;
-                    return Loc.T("%@ Std.", DurationInput.Format((int)(end - from).TotalMinutes));
+                    return Loc.T("%@ Std.", DurationInput.Format((period with { CheckIn = from, CheckOut = end }).Minutes(Now)));
                 }
                 case { Kind: AttendanceEditorKind.Gap, Before: { } before, After: { } after } editor:
                 {
@@ -485,7 +499,11 @@ public sealed partial class AppModel
         {
             if (token != sessionToken) return;
             IsSavingAttendance = false;
-            if (IsKind(error, OdooErrorKind.AccessDenied))
+            if (IsKind(error, OdooErrorKind.AccessDenied) && RightsDependOnPeriod && editor.Kind != AttendanceEditorKind.Add)
+            {
+                if (AttendanceEditor is { } refused) AttendanceEditor = refused with { Error = PeriodRefusedMessage };
+            }
+            else if (IsKind(error, OdooErrorKind.AccessDenied))
             {
                 MarkStampingRefused();
                 AttendanceNotice = new StatusNotice(NoticeLevel.Warning, MessageFor(error));

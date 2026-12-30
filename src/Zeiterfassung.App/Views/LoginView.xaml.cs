@@ -234,6 +234,9 @@ public sealed record FeatureText(string Glyph, Brush Brush, string Text, bool Is
         null => NotChecked,
         { Attendance: FeatureStatus.Available, CanStamp: true } =>
             new FeatureText(Check, Brushes.Success, Loc.T("Odoo-App „Anwesenheiten“ gefunden"), true),
+        { Attendance: FeatureStatus.Available, Schema.AttendanceHasApproval: true } => new FeatureText(Info, Brushes.Accent,
+            Loc.T("Gefunden. Stempeln und Korrigieren braucht in Odoo das Recht „Eigenständige Bearbeitung der Anwesenheit“, bis dahin nur Anzeige."),
+            true),
         { Attendance: FeatureStatus.Available } => new FeatureText(Info, Brushes.Accent,
             Loc.T("Gefunden. Stempeln und Korrigieren braucht in Odoo das Recht „Sachbearbeiter: Alle Anwesenheiten verwalten“, bis dahin nur Anzeige."),
             true),

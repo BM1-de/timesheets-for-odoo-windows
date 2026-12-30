@@ -29,6 +29,7 @@ public sealed class CompanyTests
         odoo.WithLock(() => odoo.Lines.FirstOrDefault(line => line.Id == id));
 
     [Theory(DisplayName = "erkennt Firmen und Mitarbeiter je Firma, die Hauptfirma zuerst")]
+    [InlineData(FakeOdooMode.Odoo20)]
     [InlineData(FakeOdooMode.Odoo19)]
     [InlineData(FakeOdooMode.Odoo18)]
     [InlineData(FakeOdooMode.Odoo17)]
@@ -63,6 +64,7 @@ public sealed class CompanyTests
     });
 
     [Theory(DisplayName = "Odoo bucht in der Firma des Projekts, mit dem Mitarbeiter dieser Firma")]
+    [InlineData(FakeOdooMode.Odoo20)]
     [InlineData(FakeOdooMode.Odoo19)]
     [InlineData(FakeOdooMode.Odoo18)]
     [InlineData(FakeOdooMode.Odoo17)]
@@ -110,6 +112,7 @@ public sealed class CompanyTests
     });
 
     [Theory(DisplayName = "wechselt ein Eintrag die Firma, wechselt die App auch den Mitarbeiter")]
+    [InlineData(FakeOdooMode.Odoo20)]
     [InlineData(FakeOdooMode.Odoo19)]
     [InlineData(FakeOdooMode.Odoo18)]
     [InlineData(FakeOdooMode.Odoo17)]

@@ -121,7 +121,7 @@ public static class Models
                                                 ISettingsStore? settings = null, MemorySecretStore? secrets = null)
     {
         var model = Make(odoo, secrets, http, clock, settings);
-        await model.SignInAsync("odoo.example.de", odoo.ApiKey, odoo.Mode == FakeOdooMode.Odoo19 ? null : odoo.Login, null);
+        await model.SignInAsync("odoo.example.de", odoo.ApiKey, odoo.HasJson2 ? null : odoo.Login, null);
         model.FinishSignIn();
         await model.RefreshAsync(force: true);
         return model;
@@ -145,14 +145,14 @@ public static class Models
         model.SetAttendanceEditorTimes(model.AttendanceEditor?.From ?? "", text);
 }
 
-/// <summary>Datenzugriff ohne Modell: JSON-2 wie Odoo 19, sonst JSON-RPC mit der Datenbank „demo“.</summary>
+/// <summary>Datenzugriff ohne Modell: JSON-2 wie Odoo 19 und 20, sonst JSON-RPC mit der Datenbank „demo“.</summary>
 public static class Services
 {
     public const string Server = "https://odoo.example.de";
 
     public static OdooService For(FakeOdoo odoo)
     {
-        IOdooTransport transport = odoo.Mode == FakeOdooMode.Odoo19
+        IOdooTransport transport = odoo.HasJson2
             ? new Json2Transport(Server, odoo.ApiKey, null, odoo.Client())
             : new JsonRpcTransport(Server, "demo", odoo.Uid, odoo.ApiKey, odoo.Client());
         return new OdooService(transport, odoo.Uid);

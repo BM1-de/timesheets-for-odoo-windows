@@ -67,7 +67,7 @@ Abläufe, dieselben Texte und dieselben Tests, umgesetzt mit WinUI 3.
 ## Voraussetzungen
 
 - Windows 10 Version 2004 oder neuer oder Windows 11, x64 oder ARM64
-- Odoo 17, 18 oder 19, Community oder Enterprise, selbst betrieben, auf Odoo.sh oder Odoo Online
+- Odoo 17, 18, 19 oder 20, Community oder Enterprise, selbst betrieben, auf Odoo.sh oder Odoo Online
 - die Odoo-Apps *Zeiterfassung* und/oder *Anwesenheiten*; der Odoo-Benutzer muss mit einem
   Mitarbeiter verknüpft sein
 - ein API-Schlüssel des eigenen Odoo-Benutzers
@@ -103,8 +103,10 @@ bis zum Beenden der App erhalten und verlässt den Rechner nicht.
 - **Stempeln und Korrigieren:** Über die Schnittstelle erlaubt Odoo das Anlegen und Ändern von
   Anwesenheiten nur mit dem Recht *Sachbearbeiter: Alle Anwesenheiten verwalten* oder als
   Administrator, außerdem wenn man beim eigenen Mitarbeiter als *Anwesenheitsgenehmiger*
-  eingetragen ist. Ohne dieses Recht zeigt die App die Anwesenheit nur an und weist darauf hin;
-  gestempelt wird dann weiter in Odoo, Korrekturen trägt die zuständige Person ein.
+  eingetragen ist. Ab Odoo 20 genügt das Recht *Eigenständige Bearbeitung der Anwesenheit*; löschen
+  darf man damit nicht, und genehmigte Anwesenheiten sind gesperrt. Ohne das nötige Recht zeigt die
+  App die Anwesenheit nur an und weist darauf hin; gestempelt wird dann weiter in Odoo, Korrekturen
+  trägt die zuständige Person ein.
 - Wer nur die Anwesenheiten anderer genehmigt, hat in Odoo das Recht *Sachbearbeiter:
   Anwesenheiten verwalten*, darf aber nicht für sich selbst stempeln. Das zeigt Odoo erst beim
   Versuch; die App blendet das Stempeln dann aus. Nach einer Änderung der Rechte in den
@@ -112,7 +114,7 @@ bis zum Beenden der App erhalten und verlässt den Rechner nicht.
 
 ## Wie die App mit Odoo spricht
 
-- **Odoo 19:** die Schnittstelle JSON-2 (`/json/2/<Modell>/<Methode>`) mit dem API-Schlüssel.
+- **Odoo 19 und 20:** die Schnittstelle JSON-2 (`/json/2/<Modell>/<Methode>`) mit dem API-Schlüssel.
 - **Odoo 17 und 18** sowie Odoo Online ohne JSON-2: die ältere Schnittstelle JSON-RPC
   (`/jsonrpc`) mit Benutzername und API-Schlüssel. Odoo hat sie mit Version 19 abgekündigt und
   will sie mit Odoo 22 entfernen.
@@ -220,9 +222,9 @@ gilt diese zusätzliche Erlaubnis nach Abschnitt 7 der AGPL:
 > parts covered by the terms of the Microsoft Software License Terms for the Windows App SDK, the licensors of this
 > Program grant you additional permission to convey the resulting work.
 
-*English: A Windows system tray app to log your own timesheets and attendance in Odoo 17–19:
+*English: A Windows system tray app to log your own timesheets and attendance in Odoo 17–20:
 pick project and task, enter the duration or time it with start and stop, check in and out with
-one click. Uses JSON-2 (Odoo 19) or JSON-RPC (Odoo 17/18) with a personal API key stored in the
+one click. Uses JSON-2 (Odoo 19 and 20) or JSON-RPC (Odoo 17/18) with a personal API key stored in the
 Windows Credential Manager. The Windows version of the macOS menu bar app, built with WinUI 3.
 User interface in German, English and French. Alpha, AGPL-3.0, no warranty. Not affiliated with
 Odoo S.A.*

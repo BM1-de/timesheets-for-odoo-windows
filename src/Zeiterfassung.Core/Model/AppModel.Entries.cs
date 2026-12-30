@@ -486,6 +486,7 @@ public sealed partial class AppModel
     public void AskToDelete(Deletion deletion)
     {
         if (deletion.Kind == DeletionKind.Entry && deletion.Entry?.Lock is not null) return;
+        if (deletion.Kind == DeletionKind.Period && !CanDeleteAttendance) return;
         PendingDeletion = deletion;
     }
 
@@ -568,7 +569,11 @@ public sealed partial class AppModel
             }
             else if (deletion.Kind == DeletionKind.Period)
             {
-                if (IsKind(error, OdooErrorKind.AccessDenied)) MarkStampingRefused();
+                if (IsKind(error, OdooErrorKind.AccessDenied))
+                {
+                    if (RightsDependOnPeriod) message = PeriodRefusedMessage;
+                    else MarkStampingRefused();
+                }
                 if (AttendanceEditor is { } editor) AttendanceEditor = editor with { Error = message };
                 else AttendanceNotice = new StatusNotice(NoticeLevel.Warning, message);
             }

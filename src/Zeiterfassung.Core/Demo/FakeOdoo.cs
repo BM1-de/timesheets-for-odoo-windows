@@ -62,6 +62,10 @@ public sealed class StubHttpSender(Func<HttpRequest, HttpReply> handler) : IHttp
 
 public enum FakeOdooMode
 {
+    /// <summary>
+    /// Die Rechnung am Zeiteintrag heißt <c>reinvoice_move_id</c>; Anwesenheiten haben Status, Zeitart und Pause.
+    /// </summary>
+    Odoo20,
     Odoo19,
     /// <summary>Ohne JSON-2: Odoo 18 leitet <c>/json/…</c> auf seine Anmeldeseite um.</summary>
     Odoo18,
@@ -69,7 +73,7 @@ public enum FakeOdooMode
 }
 
 /// <summary>
-/// Ein kleines Odoo im Arbeitsspeicher. Beantwortet JSON-2 (wie Odoo 19) oder nur JSON-RPC (wie Odoo 17/18)
+/// Ein kleines Odoo im Arbeitsspeicher. Beantwortet JSON-2 (wie Odoo 19 und 20) oder nur JSON-RPC (wie Odoo 17/18)
 /// und hält Projekte, Aufgaben, Zeiteinträge und Anwesenheiten. Dient den Tests, den Bildschirmfotos und dem
 /// Demo-Modus. Alle Namen sind erfunden.
 /// </summary>
@@ -99,6 +103,14 @@ public sealed class FakeOdoo(FakeOdooMode mode = FakeOdooMode.Odoo19)
         public string? OutMode { get; set; }
         /// <summary>Ohne Angabe der Mitarbeiter der Hauptfirma.</summary>
         public int? EmployeeId { get; init; }
+        /// <summary>Genehmigt, im Betrieb mit Genehmigung (Odoo 20): „Eigenständige Bearbeitung“ reicht nicht mehr.</summary>
+        public bool Approved { get; init; }
+        /// <summary>Abgelehnt (Odoo 20).</summary>
+        public bool Refused { get; init; }
+        /// <summary>Fehlzeit, die eine Zeitregel als Anwesenheit angelegt hat (Odoo 20).</summary>
+        public bool IsAbsence { get; init; }
+        /// <summary>An der Anwesenheit eingetragene Pause in Stunden (Odoo 20).</summary>
+        public double BreakHours { get; init; }
     }
 
     private readonly object gate = new();
@@ -120,6 +132,11 @@ public sealed class FakeOdoo(FakeOdooMode mode = FakeOdooMode.Odoo19)
     /// Anwesenheiten verwalten“, ohne eigener Anwesenheitsgenehmiger zu sein).
     /// </summary>
     public bool StampDeniedByRule { get; set; }
+    /// <summary>
+    /// Nur das Recht „Eigenständige Bearbeitung der Anwesenheit“ (Odoo 20): anlegen und ändern, solange nicht
+    /// genehmigt, aber nicht löschen.
+    /// </summary>
+    public bool OnlySelfEdit { get; set; }
     public bool Offline { get; set; }
     public bool FailNextCreate { get; set; }
     /// <summary>Legt den nächsten Zeiteintrag an, aber die Antwort geht unterwegs verloren.</summary>
@@ -202,13 +219,17 @@ public sealed class FakeOdoo(FakeOdooMode mode = FakeOdooMode.Odoo19)
         }
         if (path == "/json/version")
         {
-            return Mode == FakeOdooMode.Odoo19
-                ? StubHttpSender.Json(new JsonObject { ["version_info"] = new JsonArray(19, 0, 0, "final", 0, ""), ["version"] = "19.0" })
+            return HasJson2
+                ? StubHttpSender.Json(new JsonObject
+                {
+                    ["version_info"] = new JsonArray(MajorVersion, 0, 0, "final", 0, ""),
+                    ["version"] = $"{MajorVersion}.0",
+                })
                 : StubHttpSender.Html(404);
         }
         if (path.StartsWith("/json/2/", StringComparison.Ordinal))
         {
-            if (Mode != FakeOdooMode.Odoo19) return StubHttpSender.Html(404);
+            if (!HasJson2) return StubHttpSender.Html(404);
             // Bei mehreren Datenbanken gibt es JSON-2 nur mit Angabe der Datenbank.
             var database = request.Header("X-Odoo-Database");
             if (Databases.Count != 1 && !Databases.Contains(database ?? "")) return StubHttpSender.Html(404);
@@ -304,8 +325,7 @@ public sealed class FakeOdoo(FakeOdooMode mode = FakeOdooMode.Odoo19)
                     kwargs["vals_list"] = positional[0];
                 }
                 // Bis Odoo 18 heißt der Parameter von `write` bei Zeiteinträgen `values`; nur als Position passt er.
-                if (objectMethod == "write" && model == "account.analytic.line" && Mode != FakeOdooMode.Odoo19
-                    && kwargs.ContainsKey("vals"))
+                if (objectMethod == "write" && model == "account.analytic.line" && !HasJson2 && kwargs.ContainsKey("vals"))
                 {
                     return Error("builtins.TypeError", "AccountAnalyticLine.write() got an unexpected keyword argument 'vals'");
                 }
@@ -317,8 +337,13 @@ public sealed class FakeOdoo(FakeOdooMode mode = FakeOdooMode.Odoo19)
         }
     }
 
+    public bool HasJson2 => Mode is FakeOdooMode.Odoo20 or FakeOdooMode.Odoo19;
+
+    private string InvoiceField => Mode == FakeOdooMode.Odoo20 ? "reinvoice_move_id" : "timesheet_invoice_id";
+
     private int MajorVersion => Mode switch
     {
+        FakeOdooMode.Odoo20 => 20,
         FakeOdooMode.Odoo19 => 19,
         FakeOdooMode.Odoo18 => 18,
         _ => 17,
@@ -385,7 +410,7 @@ public sealed class FakeOdoo(FakeOdooMode mode = FakeOdooMode.Odoo19)
             case ("account.analytic.line", "fields_get"):
                 return Outcome.Ok(TypeMap(("project_id", "many2one"), ("task_id", "many2one"), ("unit_amount", "float"),
                                           ("company_id", "many2one"), ("employee_id", "many2one"),
-                                          ("timesheet_invoice_id", "many2one")));
+                                          (InvoiceField, "many2one")));
             case ("project.project", "fields_get"):
                 return Outcome.Ok(Mode != FakeOdooMode.Odoo17
                     ? TypeMap(("allow_timesheets", "boolean"), ("is_template", "boolean"))
@@ -396,17 +421,23 @@ public sealed class FakeOdoo(FakeOdooMode mode = FakeOdooMode.Odoo19)
                 // Fehlt die App, meldet JSON-2 „nicht gefunden“, JSON-RPC einen UserError (wie Odoo 17 bis 19).
                 if (!AttendanceInstalled)
                 {
-                    return Mode == FakeOdooMode.Odoo19
+                    return HasJson2
                         ? Outcome.Fail("werkzeug.exceptions.NotFound", "the model 'hr.attendance' does not exist", 404)
                         : Outcome.Fail("odoo.exceptions.UserError", "Object hr.attendance doesn't exist", 200);
                 }
                 var fields = TypeMap(("check_in", "datetime"), ("check_out", "datetime"), ("in_mode", "selection"),
                                      ("out_mode", "selection"));
                 if (BreakModule) fields["arbzg_missing_break"] = new JsonObject { ["type"] = "float" };
+                if (Mode == FakeOdooMode.Odoo20)
+                {
+                    fields["state"] = new JsonObject { ["type"] = "selection" };
+                    fields["work_entry_type_id"] = new JsonObject { ["type"] = "many2one" };
+                    fields["break_duration"] = new JsonObject { ["type"] = "float" };
+                }
                 return Outcome.Ok(fields);
             case ("hr.attendance", "has_access"):
                 return Mode != FakeOdooMode.Odoo17
-                    ? Outcome.Ok(CanStamp)
+                    ? Outcome.Ok(CanStamp && !(OnlySelfEdit && kwargs["operation"].StringValue() == "unlink"))
                     : Outcome.Fail("builtins.AttributeError", "has_access", 404);
             case ("hr.attendance", "check_access_rights"):
                 return Outcome.Ok(CanStamp);
@@ -422,6 +453,12 @@ public sealed class FakeOdoo(FakeOdooMode mode = FakeOdooMode.Odoo19)
                 return Outcome.Ok(new JsonArray((Tasks.GetValueOrDefault(projectId) ?? [])
                     .Select(task => (JsonNode?)new JsonObject { ["id"] = task.Id, ["name"] = task.Name }).ToArray()));
             case ("account.analytic.line", "search_read"):
+                var known = LineRecord(new Line { Id = 0, Date = "", Name = "", ProjectId = 0, Hours = 0 });
+                if (kwargs["fields"].ArrayValue()?.Select(field => field.StringValue() ?? "").FirstOrDefault(field => !known.ContainsKey(field))
+                    is { } unknown)
+                {
+                    return Outcome.Fail("builtins.ValueError", $"Invalid field '{unknown}' on 'account.analytic.line'", 500);
+                }
                 IEnumerable<Line> lines = Lines;
                 if (Condition(domain, "date", "=").StringValue() is { } day) lines = lines.Where(line => line.Date == day);
                 if (Condition(domain, "date", ">=").StringValue() is { } since)
@@ -437,7 +474,11 @@ public sealed class FakeOdoo(FakeOdooMode mode = FakeOdooMode.Odoo19)
                 var removed = ids ?? [];
                 if (Lines.Any(line => removed.Contains(line.Id) && line.Invoiced))
                 {
-                    return Outcome.Fail("odoo.exceptions.UserError", "You cannot remove a timesheet that has already been invoiced.", 422);
+                    return Outcome.Fail("odoo.exceptions.UserError",
+                                        Mode == FakeOdooMode.Odoo20
+                                            ? "You cannot remove timsheets that are already invoiced."
+                                            : "You cannot remove a timesheet that has already been invoiced.",
+                                        422);
                 }
                 Lines.RemoveAll(line => removed.Contains(line.Id));
                 return Outcome.Ok(true);
@@ -448,7 +489,10 @@ public sealed class FakeOdoo(FakeOdooMode mode = FakeOdooMode.Odoo19)
             case ("hr.attendance", "write"):
                 return WriteAttendance(ids, kwargs);
             case ("hr.attendance", "unlink"):
-                if (!CanStamp || StampDeniedByRule) return Outcome.Fail("odoo.exceptions.AccessError", "Keine Berechtigung", 403);
+                if (!CanStamp || StampDeniedByRule || OnlySelfEdit)
+                {
+                    return Outcome.Fail("odoo.exceptions.AccessError", "Keine Berechtigung", 403);
+                }
                 var gone = ids ?? [];
                 Attendances.RemoveAll(attendance => gone.Contains(attendance.Id));
                 return Outcome.Ok(true);
@@ -528,6 +572,12 @@ public sealed class FakeOdoo(FakeOdooMode mode = FakeOdooMode.Odoo19)
     {
         if (FailAttendanceRead) return Outcome.Fail("odoo.exceptions.AccessError", "Kein Zugriff auf Anwesenheiten", 403);
         IEnumerable<Attendance> result = Attendances;
+        if (Condition(domain, "state", "!=").StringValue() == "refused") result = result.Where(attendance => !attendance.Refused);
+        if (domain.Any(item => item.StringValue() == "!")
+            && Condition(domain, "work_entry_type_id.count_as", "=").StringValue() == "absence")
+        {
+            result = result.Where(attendance => !attendance.IsAbsence);
+        }
         if (Condition(domain, "employee_id", "=").IntValue() is { } employee)
         {
             result = result.Where(attendance => Owner(attendance) == employee);
@@ -549,6 +599,7 @@ public sealed class FakeOdoo(FakeOdooMode mode = FakeOdooMode.Odoo19)
                 ["check_out"] = attendance.CheckOut is { } checkOut ? JsonValue.Create(checkOut) : JsonValue.Create(false),
                 ["in_mode"] = attendance.InMode is { } inMode ? JsonValue.Create(inMode) : JsonValue.Create(false),
                 ["out_mode"] = attendance.OutMode is { } outMode ? JsonValue.Create(outMode) : JsonValue.Create(false),
+                ["break_duration"] = attendance.BreakHours,
             }).ToArray()));
     }
 
@@ -583,6 +634,10 @@ public sealed class FakeOdoo(FakeOdooMode mode = FakeOdooMode.Odoo19)
         if (TakeWriteFailure() is { } writeFailure) return new Outcome(null, writeFailure);
         var index = ids is [var id, ..] ? Attendances.FindIndex(candidate => candidate.Id == id) : -1;
         if (index < 0) return Outcome.Fail("odoo.exceptions.MissingError", "Datensatz fehlt", 422);
+        if (OnlySelfEdit && Attendances[index].Approved)
+        {
+            return Outcome.Fail("odoo.exceptions.AccessError", "Keine Berechtigung", 403);
+        }
         var vals = kwargs["vals"] as JsonObject ?? new JsonObject();
         var record = Attendances[index] with { };
         if (vals["check_in"].StringValue() is { } checkIn) record.CheckIn = checkIn;
@@ -630,7 +685,7 @@ public sealed class FakeOdoo(FakeOdooMode mode = FakeOdooMode.Odoo19)
             ["unit_amount"] = line.Hours,
             ["company_id"] = CompanyReference(line.CompanyId ?? MainCompanyId),
             ["employee_id"] = employee is { } id ? new JsonArray(id, UserName) : JsonValue.Create(false),
-            ["timesheet_invoice_id"] = line.Invoiced ? new JsonArray(9001, "RE/2026/0042") : JsonValue.Create(false),
+            [InvoiceField] = line.Invoiced ? new JsonArray(9001, "RE/2026/0042") : JsonValue.Create(false),
         };
     }
 

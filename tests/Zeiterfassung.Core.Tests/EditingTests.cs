@@ -21,6 +21,7 @@ public sealed class EditingTests
     // Zeiteinträge
 
     [Theory(DisplayName = "ein Eintrag öffnet sich im Formular; danach kommt der angefangene neue zurück")]
+    [InlineData(FakeOdooMode.Odoo20)]
     [InlineData(FakeOdooMode.Odoo19)]
     [InlineData(FakeOdooMode.Odoo18)]
     [InlineData(FakeOdooMode.Odoo17)]
@@ -140,6 +141,7 @@ public sealed class EditingTests
     });
 
     [Theory(DisplayName = "abgerechnet: nur die Beschreibung lässt sich ändern, löschen nicht")]
+    [InlineData(FakeOdooMode.Odoo20)]
     [InlineData(FakeOdooMode.Odoo19)]
     [InlineData(FakeOdooMode.Odoo18)]
     [InlineData(FakeOdooMode.Odoo17)]
@@ -165,6 +167,7 @@ public sealed class EditingTests
     });
 
     [Theory(DisplayName = "Löschen erst nach der Rückfrage")]
+    [InlineData(FakeOdooMode.Odoo20)]
     [InlineData(FakeOdooMode.Odoo19)]
     [InlineData(FakeOdooMode.Odoo18)]
     [InlineData(FakeOdooMode.Odoo17)]
@@ -249,6 +252,7 @@ public sealed class EditingTests
     });
 
     [Theory(DisplayName = "Beginn korrigieren")]
+    [InlineData(FakeOdooMode.Odoo20)]
     [InlineData(FakeOdooMode.Odoo19)]
     [InlineData(FakeOdooMode.Odoo18)]
     [InlineData(FakeOdooMode.Odoo17)]
@@ -342,6 +346,7 @@ public sealed class EditingTests
     });
 
     [Theory(DisplayName = "an einem Tag ohne Anwesenheit nachtragen")]
+    [InlineData(FakeOdooMode.Odoo20)]
     [InlineData(FakeOdooMode.Odoo19)]
     [InlineData(FakeOdooMode.Odoo18)]
     [InlineData(FakeOdooMode.Odoo17)]
@@ -365,6 +370,7 @@ public sealed class EditingTests
     });
 
     [Theory(DisplayName = "Zeitraum löschen nach Rückfrage")]
+    [InlineData(FakeOdooMode.Odoo20)]
     [InlineData(FakeOdooMode.Odoo19)]
     [InlineData(FakeOdooMode.Odoo18)]
     [InlineData(FakeOdooMode.Odoo17)]
@@ -437,6 +443,75 @@ public sealed class EditingTests
         Assert.Null(model.AttendanceEditor);
         Assert.Equal(NoticeLevel.Warning, model.AttendanceNotice?.Level);
         Assert.False(model.CanEditAttendance);
+    });
+
+    [Fact(DisplayName = "Odoo 20: Ist eine Anwesenheit freigegeben, lehnt Odoo nur ihre Korrektur ab; stempeln geht weiter")]
+    public void ApprovedAttendance() => MainThread.Run(async () =>
+    {
+        var odoo = new FakeOdoo(FakeOdooMode.Odoo20) { OnlySelfEdit = true };
+        odoo.WithLock(() => odoo.Attendances =
+        [
+            Fake.Attendance(1, "2026-10-23 06:10:00", "2026-10-23 08:00:00") with { Approved = true },
+            Fake.Attendance(2, "2026-10-23 08:30:00", "2026-10-23 10:00:00"),
+        ]);
+        var model = await Models.SignedIn(odoo);
+        model.EditPeriod(Period(model, 1));
+        model.SetEditorFrom("8:00");
+        await model.SaveAttendanceAsync();
+        Assert.StartsWith("Odoo hat das abgelehnt.", model.AttendanceEditor?.Error, StringComparison.Ordinal);
+        Assert.Equal("2026-10-23 06:10:00", Attendance(odoo, 1)?.CheckIn);
+        Assert.True(model.Capabilities?.CanStamp);
+        Assert.False(model.Preferences.StampingRefused);
+
+        model.EditPeriod(Period(model, 2));
+        model.SetEditorTo("12:15");
+        await model.SaveAttendanceAsync();
+        Assert.Equal("2026-10-23 10:15:00", Attendance(odoo, 2)?.CheckOut);
+
+        Assert.False(model.CanDeleteAttendance);
+        model.AskToDelete(new Deletion(DeletionKind.Period, Period: Period(model, 2)));
+        Assert.Null(model.PendingDeletion);
+        await model.ToggleAttendanceAsync();
+        Assert.NotNull(model.OpenPeriod);
+    });
+
+    [Fact(DisplayName = "Odoo 20: Lehnt Odoo das Löschen einer Anwesenheit ab, bleibt das Stempeln")]
+    public void RefusedDeletion() => MainThread.Run(async () =>
+    {
+        var odoo = new FakeOdoo(FakeOdooMode.Odoo20);
+        odoo.WithLock(() => odoo.Attendances = [Fake.Attendance(1, "2026-10-23 06:10:00", "2026-10-23 08:00:00")]);
+        var model = await Models.SignedIn(odoo);
+        model.AskToDelete(new Deletion(DeletionKind.Period, Period: Period(model, 1)));
+        odoo.WithLock(() => odoo.OnlySelfEdit = true);
+        await model.ConfirmDeletionAsync();
+        Assert.StartsWith("Odoo hat das abgelehnt.", model.AttendanceNotice?.Text, StringComparison.Ordinal);
+        Assert.NotNull(Attendance(odoo, 1));
+        Assert.True(model.Capabilities?.CanStamp);
+        Assert.False(model.Preferences.StampingRefused);
+    });
+
+    [Fact(DisplayName = "Odoo 20: ohne Recht zu stempeln nennt der Hinweis das Recht aus Odoo 20")]
+    public void RightsNote() => MainThread.Run(async () =>
+    {
+        var newest = await Models.SignedIn(new FakeOdoo(FakeOdooMode.Odoo20) { CanStamp = false });
+        Assert.Contains("„Eigenständige Bearbeitung der Anwesenheit“", newest.AttendanceSummary.Note, StringComparison.Ordinal);
+        var older = await Models.SignedIn(new FakeOdoo(FakeOdooMode.Odoo19) { CanStamp = false });
+        Assert.Contains("„Sachbearbeiter: Alle Anwesenheiten verwalten“", older.AttendanceSummary.Note, StringComparison.Ordinal);
+    });
+
+    [Fact(DisplayName = "Odoo 20: Die an der Anwesenheit eingetragene Pause zählt als Pause, nicht als Arbeit")]
+    public void RecordedBreak() => MainThread.Run(async () =>
+    {
+        var odoo = new FakeOdoo(FakeOdooMode.Odoo20);
+        odoo.WithLock(() => odoo.Attendances =
+        [
+            Fake.Attendance(1, "2026-10-23 06:00:00", "2026-10-23 10:30:00") with { BreakHours = 0.5 },
+            Fake.Attendance(2, "2026-10-23 11:00:00", null),
+        ]);
+        var model = await Models.SignedIn(odoo);
+        Assert.Equal("Heute 5:52 Std. · Pause 1:00", model.AttendanceSummary.Subtitle);
+        model.EditPeriod(Period(model, 1));
+        Assert.Equal("4:00 Std.", model.AttendanceEditorDuration);
     });
 
     // Modul Arbeitszeitgesetz

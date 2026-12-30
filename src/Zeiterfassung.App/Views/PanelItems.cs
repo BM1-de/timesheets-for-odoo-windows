@@ -147,7 +147,7 @@ public sealed partial class AttendanceEditorState(AppModel model) : INotifyPrope
 
     public string Error => Editor?.Error ?? "";
 
-    public bool CanDelete => Editor?.Kind == AttendanceEditorKind.Period;
+    public bool CanDelete => Editor?.Kind == AttendanceEditorKind.Period && model.CanDeleteAttendance;
 
     public bool IsSaving => model.IsSavingAttendance;
 

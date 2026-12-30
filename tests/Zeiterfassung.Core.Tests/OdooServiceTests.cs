@@ -12,6 +12,7 @@ namespace Zeiterfassung.Tests;
 public sealed class OdooServiceTests
 {
     [Theory(DisplayName = "erkennt beide Funktionen und das Recht zu stempeln")]
+    [InlineData(FakeOdooMode.Odoo20)]
     [InlineData(FakeOdooMode.Odoo19)]
     [InlineData(FakeOdooMode.Odoo18)]
     [InlineData(FakeOdooMode.Odoo17)]
@@ -26,9 +27,13 @@ public sealed class OdooServiceTests
         Assert.Equal(3, found.EmployeeId);
         Assert.True(found.Schema.TaskHasIsClosed);
         Assert.Equal(mode != FakeOdooMode.Odoo17, found.Schema.ProjectHasTemplates);
+        Assert.Equal(mode == FakeOdooMode.Odoo20 ? "reinvoice_move_id" : "timesheet_invoice_id", found.Schema.LineInvoiceField);
+        Assert.Equal(mode == FakeOdooMode.Odoo20, found.Schema.AttendanceHasApproval);
+        Assert.True(found.CanDeleteAttendance);
     }
 
     [Theory(DisplayName = "ohne Odoo-App Anwesenheiten")]
+    [InlineData(FakeOdooMode.Odoo20)]
     [InlineData(FakeOdooMode.Odoo19)]
     [InlineData(FakeOdooMode.Odoo18)]
     [InlineData(FakeOdooMode.Odoo17)]
@@ -39,6 +44,14 @@ public sealed class OdooServiceTests
         Assert.Equal(FeatureStatus.Available, found.Timesheets);
         Assert.Equal(FeatureStatus.NotInstalled, found.Attendance);
         Assert.False(found.CanStamp);
+    }
+
+    [Fact(DisplayName = "Odoo 20: mit „Eigenständige Bearbeitung der Anwesenheit“ stempeln, aber nicht löschen")]
+    public async Task SelfEditRight()
+    {
+        var found = await Services.For(new FakeOdoo(FakeOdooMode.Odoo20) { OnlySelfEdit = true }).DiscoverCapabilitiesAsync();
+        Assert.True(found.CanStamp);
+        Assert.False(found.CanDeleteAttendance);
     }
 
     [Fact(DisplayName = "ohne verknüpften Mitarbeiter und ohne Recht zu stempeln")]
@@ -57,6 +70,7 @@ public sealed class OdooServiceTests
     }
 
     [Theory(DisplayName = "legt einen Zeiteintrag an und liest ihn wieder")]
+    [InlineData(FakeOdooMode.Odoo20)]
     [InlineData(FakeOdooMode.Odoo19)]
     [InlineData(FakeOdooMode.Odoo18)]
     [InlineData(FakeOdooMode.Odoo17)]
@@ -93,6 +107,7 @@ public sealed class OdooServiceTests
     }
 
     [Theory(DisplayName = "stempelt ein und aus")]
+    [InlineData(FakeOdooMode.Odoo20)]
     [InlineData(FakeOdooMode.Odoo19)]
     [InlineData(FakeOdooMode.Odoo18)]
     [InlineData(FakeOdooMode.Odoo17)]
@@ -127,8 +142,41 @@ public sealed class OdooServiceTests
         Assert.True(periods.FirstOrDefault()?.IsTechnical);
     }
 
+    [Fact(DisplayName = "Odoo 20: Fehlzeiten und Abgelehntes zählen nicht, die eingetragene Pause geht ab")]
+    public async Task CountsOnlyWork()
+    {
+        var odoo = new FakeOdoo(FakeOdooMode.Odoo20);
+        odoo.WithLock(() => odoo.Attendances =
+        [
+            Fake.Attendance(1, "2026-10-23 06:00:00", "2026-10-23 10:30:00") with { BreakHours = 0.5 },
+            Fake.Attendance(2, "2026-10-23 10:30:00", "2026-10-23 11:00:00") with { Refused = true },
+            Fake.Attendance(3, "2026-10-23 11:00:00", "2026-10-23 14:00:00") with { IsAbsence = true },
+        ]);
+        var service = Services.For(odoo);
+        service.Schema = (await service.DiscoverCapabilitiesAsync()).Schema;
+        var period = Assert.Single(await service.AttendancesAsync(new CalendarDay(2026, 10, 23), TestClock.Zone));
+        Assert.Equal(1, period.Id);
+        Assert.Equal(30, period.BreakMinutes);
+        Assert.Equal(240, period.Minutes(TestClock.Now));
+    }
+
     // „gemerkte Funktionen der Version 0.1.0 lassen sich weiter lesen“ (decodesOldCapabilities) fehlt hier: Es liest das
-    // gespeicherte Format älterer Mac-Versionen. Die Windows-App hat keine älteren Versionen, aus denen sie übernimmt.
+    // gespeicherte Format älterer Mac-Versionen, aus denen die Windows-App nichts übernimmt.
+
+    [Fact(DisplayName = "gemerkte Funktionen der Version 0.4.2 lassen sich weiter lesen")]
+    public void DecodesOldCapabilities()
+    {
+        const string stored = """
+            {"UserName":"Erika Mustermann","Timesheets":"Available","Attendance":"Available","CanStamp":true,"EmployeeId":3,
+             "Schema":{"ProjectHasTemplates":true,"TaskHasIsClosed":true,"LineHasInvoice":true,"LineHasValidated":false,
+                       "AttendanceHasModes":true,"BreakRules":null},"Organization":null}
+            """;
+        var found = Expect.Require(System.Text.Json.JsonSerializer.Deserialize<Capabilities>(stored));
+        Assert.True(found.CanStamp);
+        Assert.True(found.CanDeleteAttendance);
+        Assert.True(found.Schema.AttendanceHasModes);
+        Assert.Null(found.Schema.LineInvoiceField);
+    }
 
     [Fact(DisplayName = "Projekte, Aufgaben und zuletzt verwendete")]
     public async Task ProjectsAndTasks()

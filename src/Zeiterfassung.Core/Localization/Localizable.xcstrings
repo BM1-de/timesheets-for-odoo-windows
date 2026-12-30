@@ -2412,6 +2412,22 @@
         }
       }
     },
+    "Gefunden. Stempeln und Korrigieren braucht in Odoo das Recht „Eigenständige Bearbeitung der Anwesenheit“, bis dahin nur Anzeige." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Found. Checking in and correcting require the Odoo right “Self Attendance Edit”; until then, display only."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trouvée. Pour pointer et corriger, il faut le droit Odoo « Modification de sa propre présence » ; en attendant, affichage seulement."
+          }
+        }
+      }
+    },
     "Gefunden. Stempeln und Korrigieren braucht in Odoo das Recht „Sachbearbeiter: Alle Anwesenheiten verwalten“, bis dahin nur Anzeige." : {
       "localizations" : {
         "en" : {
@@ -3474,6 +3490,22 @@
     "Odoo" : {
       "shouldTranslate" : false
     },
+    "Odoo hat das abgelehnt. Diese Anwesenheit darfst du nicht mehr ändern oder löschen, etwa weil sie schon genehmigt ist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odoo refused this. You can no longer change or delete this attendance, for example because it has already been approved."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odoo a refusé. Vous ne pouvez plus modifier ni supprimer cette présence, par exemple parce qu’elle est déjà approuvée."
+          }
+        }
+      }
+    },
     "Odoo hat das Stempeln abgelehnt." : {
       "localizations" : {
         "en" : {
@@ -4318,6 +4350,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pointer pour"
+          }
+        }
+      }
+    },
+    "Stempeln geht hier nur mit dem Odoo-Recht „Eigenständige Bearbeitung der Anwesenheit“. Bis dahin in Odoo stempeln; Korrekturen trägt die für Anwesenheiten zuständige Person ein." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking in here requires the Odoo access right “Self Attendance Edit”. Until then, check in and out in Odoo; corrections are made by the person responsible for attendance."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour pointer ici, il faut le droit Odoo « Modification de sa propre présence ». En attendant, pointez dans Odoo ; les corrections sont saisies par la personne responsable des présences."
           }
         }
       }
