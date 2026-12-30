@@ -74,7 +74,7 @@ public sealed class OdooService(IOdooTransport transport, int uid, IReadOnlyDict
         var attendance = attendanceFields is null
             ? FeatureStatus.NotInstalled
             : hasEmployee ? FeatureStatus.Available : FeatureStatus.NoEmployee;
-        var canStamp = attendance == FeatureStatus.Available && await CanCreateAsync("hr.attendance");
+        var canStamp = attendance == FeatureStatus.Available && await HasAccessAsync("hr.attendance", "create");
 
         var schema = new Schema();
         if (timesheets == FeatureStatus.Available && lineFields is not null)
@@ -83,7 +83,7 @@ public sealed class OdooService(IOdooTransport transport, int uid, IReadOnlyDict
             {
                 ProjectHasTemplates = (await FieldNamesAsync("project.project"))?.Contains("is_template") ?? false,
                 TaskHasIsClosed = (await FieldNamesAsync("project.task"))?.Contains("is_closed") ?? false,
-                LineHasInvoice = lineFields.Contains("timesheet_invoice_id"),
+                LineInvoiceField = InvoiceFields.FirstOrDefault(lineFields.Contains),
                 LineHasValidated = lineFields.Contains("validated"),
             };
         }
@@ -92,6 +92,8 @@ public sealed class OdooService(IOdooTransport transport, int uid, IReadOnlyDict
             schema = schema with
             {
                 AttendanceHasModes = attendanceFields.Contains("in_mode") && attendanceFields.Contains("out_mode"),
+                AttendanceHasApproval = attendanceFields.Contains("state") && attendanceFields.Contains("work_entry_type_id")
+                                        && attendanceFields.Contains("break_duration"),
             };
             if (attendanceFields.Contains("arbzg_missing_break"))
             {
@@ -102,8 +104,14 @@ public sealed class OdooService(IOdooTransport transport, int uid, IReadOnlyDict
             }
         }
 
-        return new Capabilities(userName, timesheets, attendance, canStamp, employeeId, schema, organization);
+        // Bis Odoo 19 darf auch löschen, wer anlegen darf.
+        var canDelete = canStamp && (!schema.AttendanceHasApproval || await HasAccessAsync("hr.attendance", "unlink"));
+
+        return new Capabilities(userName, timesheets, attendance, canStamp, employeeId, schema, organization, canDelete);
     }
+
+    /// <summary>Felder mit der Rechnung eines Zeiteintrags: Odoo 20, davor Odoo 17 bis 19.</summary>
+    private static readonly string[] InvoiceFields = ["reinvoice_move_id", "timesheet_invoice_id"];
 
     /// <summary>
     /// Firmen und Mitarbeiter des Benutzers. Die Mitarbeiter anderer Firmen stehen nicht in
@@ -200,14 +208,14 @@ public sealed class OdooService(IOdooTransport transport, int uid, IReadOnlyDict
     }
 
     /// <summary>
-    /// Darf der Benutzer Datensätze dieses Modells anlegen? <c>has_access</c> gibt es ab Odoo 18, davor
-    /// <c>check_access_rights</c>.
+    /// Darf der Benutzer Datensätze dieses Modells anlegen (<c>create</c>) oder löschen (<c>unlink</c>)?
+    /// <c>has_access</c> gibt es ab Odoo 18, davor <c>check_access_rights</c>.
     /// </summary>
-    private async Task<bool> CanCreateAsync(string model)
+    private async Task<bool> HasAccessAsync(string model, string operation)
     {
         try
         {
-            if ((await CallAsync(model, "has_access", [], new() { ["operation"] = "create" })).BoolValue() is { } allowed)
+            if ((await CallAsync(model, "has_access", [], new() { ["operation"] = operation })).BoolValue() is { } allowed)
             {
                 return allowed;
             }
@@ -218,7 +226,7 @@ public sealed class OdooService(IOdooTransport transport, int uid, IReadOnlyDict
         try
         {
             var result = await CallAsync(model, "check_access_rights", null,
-                                         new() { ["operation"] = "create", ["raise_exception"] = false });
+                                         new() { ["operation"] = operation, ["raise_exception"] = false });
             return result.BoolValue() ?? false;
         }
         catch (OdooException)
@@ -291,7 +299,7 @@ public sealed class OdooService(IOdooTransport transport, int uid, IReadOnlyDict
     public async Task<List<TimesheetEntry>> TimesheetsAsync(CalendarDay day)
     {
         var fields = Fields("name", "project_id", "task_id", "unit_amount", "date", "company_id", "employee_id");
-        if (Schema.LineHasInvoice) fields.Add("timesheet_invoice_id");
+        if (Schema.LineInvoiceField is { } invoiceField) fields.Add(invoiceField);
         if (Schema.LineHasValidated) fields.Add("validated");
         var rows = await CallAsync("account.analytic.line", "search_read", null, new()
         {
@@ -307,7 +315,7 @@ public sealed class OdooService(IOdooTransport transport, int uid, IReadOnlyDict
             var name = row.Field("name").StringValue() ?? "";
             EntryLock? entryLock = null;
             if (row.Field("validated").BoolValue() == true) entryLock = EntryLock.Validated;
-            else if (row.Field("timesheet_invoice_id").Reference() is not null) entryLock = EntryLock.Invoiced;
+            else if (Schema.LineInvoiceField is { } invoice && row.Field(invoice).Reference() is not null) entryLock = EntryLock.Invoiced;
             entries.Add(new TimesheetEntry(
                 id,
                 name == "/" ? "" : name,
@@ -372,11 +380,20 @@ public sealed class OdooService(IOdooTransport transport, int uid, IReadOnlyDict
     {
         var start = day.Start(zone);
         var end = day.AddingDays(1).Start(zone);
+        var domain = new JsonArray(AttendanceOwner(employeeId),
+                                   Json.Condition("check_in", ">=", OdooDateTime.Format(start)),
+                                   Json.Condition("check_in", "<", OdooDateTime.Format(end)));
+        if (Schema.AttendanceHasApproval)
+        {
+            // Odoo 20 legt auch Fehlzeiten als Anwesenheit an, mit einer Zeitart, die als Abwesenheit zählt. Die
+            // Verneinung behält Anwesenheiten, deren Zeitart der Benutzer nicht lesen darf (Zeitart eines anderen Landes).
+            domain.Add(Json.Condition("state", "!=", "refused"));
+            domain.Add("!");
+            domain.Add(Json.Condition("work_entry_type_id.count_as", "=", "absence"));
+        }
         var rows = await CallAsync("hr.attendance", "search_read", null, new()
         {
-            ["domain"] = new JsonArray(AttendanceOwner(employeeId),
-                                       Json.Condition("check_in", ">=", OdooDateTime.Format(start)),
-                                       Json.Condition("check_in", "<", OdooDateTime.Format(end))),
+            ["domain"] = domain,
             ["fields"] = AttendanceFields(),
             ["order"] = "check_in asc",
         });
@@ -399,8 +416,17 @@ public sealed class OdooService(IOdooTransport transport, int uid, IReadOnlyDict
     private JsonArray AttendanceOwner(int? employeeId) =>
         employeeId is { } id ? Json.Condition("employee_id", "=", id) : Json.Condition("employee_id.user_id", "=", Uid);
 
-    private JsonArray AttendanceFields() =>
-        Schema.AttendanceHasModes ? Fields("check_in", "check_out", "in_mode", "out_mode") : Fields("check_in", "check_out");
+    private JsonArray AttendanceFields()
+    {
+        var fields = Fields("check_in", "check_out");
+        if (Schema.AttendanceHasModes)
+        {
+            fields.Add("in_mode");
+            fields.Add("out_mode");
+        }
+        if (Schema.AttendanceHasApproval) fields.Add("break_duration");
+        return fields;
+    }
 
     public Task CheckInAsync(int employeeId, DateTimeOffset at) =>
         CallAsync("hr.attendance", "create", null, new()
@@ -454,7 +480,9 @@ public sealed class OdooService(IOdooTransport transport, int uid, IReadOnlyDict
                 || OdooDateTime.Parse(checkInText) is not { } checkIn) continue;
             var checkOut = row.Field("check_out").StringValue() is { } checkOutText ? OdooDateTime.Parse(checkOutText) : null;
             var period = new AttendancePeriod(id, checkIn, checkOut, row.Field("in_mode").StringValue(),
-                                              row.Field("out_mode").StringValue());
+                                              row.Field("out_mode").StringValue(),
+                                              (int)Math.Round((row.Field("break_duration").DoubleValue() ?? 0) * 60,
+                                                              MidpointRounding.AwayFromZero));
             // Die Abwesenheitserkennung von Odoo legt für Tage ohne Anwesenheit Einträge von einer Sekunde an
             // (beide Seiten „technical“). Das ist keine Anwesenheit.
             if (period.IsTechnical && period.OutMode == "technical" && checkOut is { } end && (end - checkIn).TotalSeconds < 60)

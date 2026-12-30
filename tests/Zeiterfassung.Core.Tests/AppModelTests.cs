@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Baumgärtner Marketing GmbH
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+using System.Text.Json.Nodes;
 using Zeiterfassung.Demo;
 using Zeiterfassung.Model;
 using Zeiterfassung.Odoo;
@@ -71,6 +72,7 @@ public sealed class AppModelTests
     });
 
     [Theory(DisplayName = "bucht einen Eintrag: Projekt, Aufgabe, Dauer, Summe")]
+    [InlineData(FakeOdooMode.Odoo20)]
     [InlineData(FakeOdooMode.Odoo19)]
     [InlineData(FakeOdooMode.Odoo18)]
     [InlineData(FakeOdooMode.Odoo17)]
@@ -509,6 +511,46 @@ public sealed class AppModelTests
         Assert.NotNull(model.OpenPeriod);
     });
 
+    [Theory(DisplayName = "wechselt der Server auf Odoo 20, während die App läuft, sieht sie nach den Feldern und lädt weiter")]
+    [InlineData(FakeOdooMode.Odoo19)]
+    [InlineData(FakeOdooMode.Odoo18)]
+    public void ServerUpgrade(FakeOdooMode before) => MainThread.Run(async () =>
+    {
+        var odoo = new FakeOdoo(before);
+        odoo.WithLock(() => odoo.Lines = [Fake.Line(1, "2026-10-23", "Beiträge", 2, 21, 2.5, invoiced: true)]);
+        var model = await Models.SignedIn(odoo);
+        Assert.Equal(EntryLock.Invoiced, model.Entries.Single().Lock);
+
+        odoo.WithLock(() =>
+        {
+            odoo.Mode = FakeOdooMode.Odoo20;
+            odoo.Lines.Add(Fake.Line(2, "2026-10-23", "Wartung", 2, 21, 1));
+        });
+        await model.RefreshAsync(force: true);
+        Assert.Null(model.Notice);
+        Assert.Equal([EntryLock.Invoiced, null], model.Entries.Select(entry => entry.Lock));
+        Assert.Equal("reinvoice_move_id", model.Preferences.CachedCapabilities?.Schema.LineInvoiceField);
+    });
+
+    [Fact(DisplayName = "kennt Odoo ein Feld auch nach dem Nachsehen nicht, meldet die App es, statt weiter zu fragen")]
+    public void UnknownFieldStays() => MainThread.Run(async () =>
+    {
+        var odoo = new FakeOdoo();
+        var broken = false;
+        var http = new StubHttpSender(request => broken && request.Url.AbsolutePath.EndsWith("account.analytic.line/search_read", StringComparison.Ordinal)
+            ? StubHttpSender.Json(new JsonObject { ["name"] = "builtins.ValueError", ["message"] = "Invalid field 'x' on 'account.analytic.line'" }, 500)
+            : odoo.Reply(request));
+        var model = await Models.SignedIn(odoo, http);
+        broken = true;
+        var already = http.Requests.Count;
+        await model.RefreshAsync(force: true);
+        Assert.Equal(NoticeKind.Failure, model.Notice?.Kind);
+        Assert.Contains("Invalid field 'x'", model.Notice?.Message, StringComparison.Ordinal);
+        var paths = http.Requests.Skip(already).Select(request => request.Url.AbsolutePath).ToList();
+        Assert.Single(paths, path => path.EndsWith("account.analytic.line/fields_get", StringComparison.Ordinal));
+        Assert.Equal(2, paths.Count(path => path.EndsWith("account.analytic.line/search_read", StringComparison.Ordinal)));
+    });
+
     [Fact(DisplayName = "Aufgaben werden nach zehn Minuten nachgeladen; erledigte fallen aus der Auswahl")]
     public void ReloadsStaleTasks() => MainThread.Run(async () =>
     {
@@ -553,6 +595,9 @@ public sealed class AppModelTests
     {
         var modern = await Models.SignedIn(new FakeOdoo(FakeOdooMode.Odoo19));
         Assert.Equal("https://odoo.example.de/odoo/timesheets", modern.OdooWebUrl);
+        var newest = await Models.SignedIn(new FakeOdoo(FakeOdooMode.Odoo20));
+        Assert.Equal("https://odoo.example.de/odoo/timesheets", newest.OdooWebUrl);
+        Assert.Equal("Odoo 20 · JSON-2", newest.InterfaceDisplay);
         var legacy = await Models.SignedIn(new FakeOdoo(FakeOdooMode.Odoo17));
         Assert.Equal("https://odoo.example.de/web#action=hr_timesheet.act_hr_timesheet_line", legacy.OdooWebUrl);
         Assert.Equal("Odoo 17 · JSON-RPC", legacy.InterfaceDisplay);

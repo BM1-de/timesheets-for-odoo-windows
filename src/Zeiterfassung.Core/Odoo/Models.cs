@@ -16,7 +16,7 @@ public sealed record ProjectTask(int Id, string Name);
 public enum EntryLock
 {
     /// <summary>
-    /// Abgerechnet (<c>timesheet_invoice_id</c>): Dauer, Datum, Projekt und Aufgabe stehen fest,
+    /// Abgerechnet (<see cref="Schema.LineInvoiceField"/>): Dauer, Datum, Projekt und Aufgabe stehen fest,
     /// löschen geht nicht, die Beschreibung bleibt änderbar.
     /// </summary>
     Invoiced,
@@ -48,12 +48,14 @@ public sealed record TimesheetDraft(int ProjectId, int? TaskId, string Descripti
 /// <summary>Eine Anwesenheit (<c>hr.attendance</c>): eingestempelt bis ausgestempelt.</summary>
 /// <param name="InMode">Wie eingestempelt wurde (<c>in_mode</c>, ab Odoo 17), etwa <c>manual</c>.</param>
 /// <param name="OutMode">Wie ausgestempelt wurde (<c>out_mode</c>).</param>
+/// <param name="BreakMinutes">In Odoo an der Anwesenheit eingetragene Pause (<c>break_duration</c>, ab Odoo 20).</param>
 public sealed record AttendancePeriod(
     int Id,
     DateTimeOffset CheckIn,
     DateTimeOffset? CheckOut,
     string? InMode = null,
-    string? OutMode = null)
+    string? OutMode = null,
+    int BreakMinutes = 0)
 {
     public bool IsOpen => CheckOut is null;
 
@@ -66,8 +68,9 @@ public sealed record AttendancePeriod(
     /// </summary>
     public bool IsTechnical => InMode == "technical";
 
-    /// <summary>Dauer in Minuten; läuft die Anwesenheit noch, bis <paramref name="now"/>.</summary>
-    public int Minutes(DateTimeOffset now) => Math.Max(0, (int)Math.Floor(((CheckOut ?? now) - CheckIn).TotalMinutes));
+    /// <summary>Dauer in Minuten ohne die eingetragene Pause; läuft die Anwesenheit noch, bis <paramref name="now"/>.</summary>
+    public int Minutes(DateTimeOffset now) =>
+        Math.Max(0, (int)Math.Floor(((CheckOut ?? now) - CheckIn).TotalMinutes) - BreakMinutes);
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<FeatureStatus>))]
@@ -84,10 +87,13 @@ public enum FeatureStatus
 
 /// <summary>Was die App in dieser Odoo-Datenbank kann.</summary>
 /// <param name="CanStamp">Darf Anwesenheiten anlegen, ändern und löschen, also stempeln und korrigieren; in Odoo
-/// mit „Sachbearbeiter: Alle Anwesenheiten verwalten“ oder als eigener Anwesenheitsgenehmiger.</param>
+/// mit „Sachbearbeiter: Alle Anwesenheiten verwalten“ oder als eigener Anwesenheitsgenehmiger, ab Odoo 20 auch mit
+/// „Eigenständige Bearbeitung der Anwesenheit“.</param>
 /// <param name="EmployeeId">Mitarbeiter, mit dem die App stempelt: der des Benutzers in seiner Hauptfirma oder
 /// der in den Einstellungen gewählte.</param>
 /// <param name="Organization">Firmen und Mitarbeiter, wenn der Benutzer mehr als eine Firma sehen darf.</param>
+/// <param name="CanDeleteAttendance">Darf Anwesenheiten auch löschen. „Eigenständige Bearbeitung der Anwesenheit“
+/// (ab Odoo 20) erlaubt nur Anlegen und Ändern.</param>
 public sealed record Capabilities(
     string UserName,
     FeatureStatus Timesheets,
@@ -95,7 +101,8 @@ public sealed record Capabilities(
     bool CanStamp,
     int? EmployeeId,
     Schema Schema,
-    Organization? Organization);
+    Organization? Organization,
+    bool CanDeleteAttendance = true);
 
 /// <summary>
 /// Mehrere Firmen in einer Odoo-Datenbank. Odoo bucht jeden Eintrag in der Firma seines Projekts, mit dem
@@ -136,12 +143,17 @@ public sealed record Schema
     public bool ProjectHasTemplates { get; init; }
     /// <summary><c>project.task.is_closed</c></summary>
     public bool TaskHasIsClosed { get; init; }
-    /// <summary><c>account.analytic.line.timesheet_invoice_id</c> (mit der Odoo-App Verkauf)</summary>
-    public bool LineHasInvoice { get; init; }
+    /// <summary>
+    /// Feld von <c>account.analytic.line</c> mit der Rechnung (mit der Odoo-App Verkauf): <c>reinvoice_move_id</c> ab
+    /// Odoo 20, davor <c>timesheet_invoice_id</c>
+    /// </summary>
+    public string? LineInvoiceField { get; init; }
     /// <summary><c>account.analytic.line.validated</c> (Odoo Enterprise)</summary>
     public bool LineHasValidated { get; init; }
     /// <summary><c>hr.attendance.in_mode</c> und <c>out_mode</c> (ab Odoo 17)</summary>
     public bool AttendanceHasModes { get; init; }
+    /// <summary><c>hr.attendance.state</c>, <c>work_entry_type_id</c> und <c>break_duration</c> (ab Odoo 20)</summary>
+    public bool AttendanceHasApproval { get; init; }
     /// <summary>Pausenregeln des Moduls Arbeitszeitgesetz (<c>l10n_de_hr_attendance_arbzg</c>), falls installiert.</summary>
     public BreakRules? BreakRules { get; init; }
 }

@@ -373,13 +373,17 @@ public sealed partial class AppModel : INotifyPropertyChanged
 
         refreshGeneration += 1;
         var generation = refreshGeneration;
-        var request = new LoadRequest(
-            Today, Day, TimesheetsActive, AttendanceActive,
-            TimesheetsActive && (Projects.Count == 0 || lastProjectLoad is not { } loaded || (Now - loaded).TotalSeconds > 600),
-            Capabilities?.EmployeeId);
+        var request = MakeLoadRequest();
         IsLoading = true;
         lastRefreshAttempt = Now;
         var snapshot = await LoadAsync(request, current, zone);
+        if (snapshot.HitUnknownField && service == current)
+        {
+            // Der Server hat andere Felder als beim letzten Nachsehen: einmal neu nachsehen und noch einmal laden.
+            await RefreshCapabilitiesAsync();
+            request = MakeLoadRequest();
+            snapshot = await LoadAsync(request, current, zone);
+        }
         if (generation == refreshGeneration) IsLoading = false;
         // Ein älteres Ergebnis, das nach einem neueren eintrifft, wird verworfen, ebenso alles von vor einer
         // An- oder Abmeldung.
@@ -400,6 +404,11 @@ public sealed partial class AppModel : INotifyPropertyChanged
         }
     }
 
+    private LoadRequest MakeLoadRequest() => new(
+        Today, Day, TimesheetsActive, AttendanceActive,
+        TimesheetsActive && (Projects.Count == 0 || lastProjectLoad is not { } loaded || (Now - loaded).TotalSeconds > 600),
+        Capabilities?.EmployeeId);
+
     /// <param name="AttendanceEmployeeId">Mit Mitarbeitern in mehreren Firmen nur die Anwesenheiten dessen, mit dem
     /// gestempelt wird.</param>
     private sealed record LoadRequest(CalendarDay Today, CalendarDay Viewed, bool Timesheets, bool Attendance, bool Projects,
@@ -417,7 +426,11 @@ public sealed partial class AppModel : INotifyPropertyChanged
     /// <summary>Ein geladener Teil oder der Fehler beim Laden; <c>null</c>, wenn nicht angefragt.</summary>
     private sealed record Part<T>(T? Value, Exception? Error) where T : class;
 
-    private sealed record Snapshot(Part<TimesheetPart>? Timesheets, Part<AttendancePart>? Attendance, Part<ProjectPart>? Projects);
+    private sealed record Snapshot(Part<TimesheetPart>? Timesheets, Part<AttendancePart>? Attendance, Part<ProjectPart>? Projects)
+    {
+        public bool HitUnknownField => new[] { Timesheets?.Error, Attendance?.Error, Projects?.Error }
+            .Any(error => error is OdooException { MeansUnknownField: true });
+    }
 
     /// <param name="Problem">Was nicht geladen werden konnte, als ganzer Satz: „Anwesenheiten konnten nicht geladen
     /// werden.“</param>

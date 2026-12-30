@@ -47,6 +47,12 @@ public sealed class OdooException(OdooErrorKind kind, string detail = "") : Exce
     /// <summary>Meldung von Odoo, Adresse einer Umleitung oder Grund eines Netzwerkfehlers.</summary>
     public string Detail { get; } = detail;
 
+    /// <summary>
+    /// Odoo kennt ein abgefragtes Feld nicht („Invalid field 'x' on …“, nie übersetzt), etwa nach einem Versionswechsel
+    /// des Servers.
+    /// </summary>
+    public bool MeansUnknownField => Kind == OdooErrorKind.Server && Detail.StartsWith("Invalid field ", StringComparison.Ordinal);
+
     public static OdooException Offline(string reason) => new(OdooErrorKind.Offline, reason);
     public static OdooException Unauthorized() => new(OdooErrorKind.Unauthorized);
     public static OdooException NotFound(string message) => new(OdooErrorKind.NotFound, message);

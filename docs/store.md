@@ -83,7 +83,7 @@ INFOBEREICH
 • Der Tooltip am Symbol nennt alle Zeiten von heute
 • Rechtsklick: laufende Zeit stoppen und buchen, ohne das Fenster zu öffnen
 
-Für Odoo 17, 18 und 19, Community und Enterprise, selbst betrieben, auf Odoo.sh oder Odoo Online. Nötig sind die Odoo-Apps Zeiterfassung und/oder Anwesenheiten und ein API-Schlüssel deines Odoo-Benutzers. Die App spricht nur mit deinem Odoo; der Schlüssel liegt in der Anmeldeinformationsverwaltung von Windows.
+Für Odoo 17, 18, 19 und 20, Community und Enterprise, selbst betrieben, auf Odoo.sh oder Odoo Online. Nötig sind die Odoo-Apps Zeiterfassung und/oder Anwesenheiten und ein API-Schlüssel deines Odoo-Benutzers. Die App spricht nur mit deinem Odoo; der Schlüssel liegt in der Anmeldeinformationsverwaltung von Windows.
 
 Ohne Odoo ausprobieren: als Server „demo“ eintragen.
 
@@ -130,7 +130,7 @@ NOTIFICATION AREA
 • The tooltip on the icon lists all of today's times
 • Right-click to stop and book the running timer without opening the window
 
-For Odoo 17, 18 and 19, Community and Enterprise, self-hosted, on Odoo.sh or Odoo Online. Requires the Odoo apps Timesheets and/or Attendances and an API key of your Odoo user. The app only talks to your Odoo; the key is stored in the Windows Credential Manager.
+For Odoo 17, 18, 19 and 20, Community and Enterprise, self-hosted, on Odoo.sh or Odoo Online. Requires the Odoo apps Timesheets and/or Attendances and an API key of your Odoo user. The app only talks to your Odoo; the key is stored in the Windows Credential Manager.
 
 Try it without Odoo: enter "demo" as the server.
 
@@ -177,7 +177,7 @@ ZONE DE NOTIFICATION
 • La bulle d’aide de l’icône indique tous les temps du jour
 • Clic droit : arrêter et enregistrer le minuteur sans ouvrir la fenêtre
 
-Pour Odoo 17, 18 et 19, Community et Enterprise, auto-hébergé, sur Odoo.sh ou Odoo Online. Nécessite les applications Odoo Feuilles de temps et/ou Présences et une clé API de votre utilisateur Odoo. L’app ne communique qu’avec votre Odoo ; la clé est enregistrée dans le Gestionnaire d’identification de Windows.
+Pour Odoo 17, 18, 19 et 20, Community et Enterprise, auto-hébergé, sur Odoo.sh ou Odoo Online. Nécessite les applications Odoo Feuilles de temps et/ou Présences et une clé API de votre utilisateur Odoo. L’app ne communique qu’avec votre Odoo ; la clé est enregistrée dans le Gestionnaire d’identification de Windows.
 
 Essayer sans Odoo : indiquez « demo » comme serveur.
 

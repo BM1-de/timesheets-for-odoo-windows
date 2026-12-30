@@ -57,7 +57,7 @@ public static class DemoData
         var yesterday = today.AddingDays(-1);
         string Time(CalendarDay day, int hour, int minute) => OdooDateTime.Format(day.At(hour, minute, zone));
 
-        var odoo = new FakeOdoo(FakeOdooMode.Odoo19);
+        var odoo = new FakeOdoo(FakeOdooMode.Odoo20);
         odoo.WithLock(() =>
         {
             odoo.ApiKey = DemoServer.ApiKey;
